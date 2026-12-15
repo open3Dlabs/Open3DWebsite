@@ -115,6 +115,12 @@
   #mouseArt{max-width:400px;margin:12px auto 0}
   .touchHelp{font-size:12px;line-height:1.5;margin:0 0 14px;color:#ffe2a6}
   #padStatus{color:#ffcf5a;font-size:12px;min-height:16px;margin-top:6px}
+  #modeDesc{font-size:12px;line-height:1.45;max-width:440px;margin:10px auto 0;color:#cfefff;white-space:pre-line;text-shadow:0 1px 4px #000;text-wrap:balance}
+  #modeRow button.nav,#menuRow button.nav,#muteBtn.nav,.modal .close.nav{outline:3px solid #fff;outline-offset:2px;box-shadow:0 0 18px 4px #7fe3ff}
+  #diffRow:has(.nav){outline:3px solid #fff;outline-offset:2px;box-shadow:0 0 18px 4px #7fe3ff}
+  #start.nav,#overlay.brand #start.nav{background:#fff;color:#001018;border-color:#fff;outline:3px solid #7fe3ff;outline-offset:3px;box-shadow:0 0 26px 7px #7fe3ff;text-shadow:none;transform:scale(1.05)}
+  .modal label.nav{outline:3px solid #fff;outline-offset:4px;border-radius:4px;box-shadow:0 0 18px 4px #7fe3ff}
+  @media (max-height:430px){ #modeDesc{font-size:10px;line-height:1.35;margin-top:6px;max-width:520px} }
 </style>
 <script type="importmap">
 {"imports":{
@@ -135,6 +141,7 @@
   <div id="modeRow" role="radiogroup" aria-label="Game mode"><button type="button" role="radio" data-mode="story" aria-checked="true">WAVE ZERO</button><button type="button" role="radio" data-mode="endless" aria-checked="false">ENDLESS SURVIVAL</button><button type="button" role="radio" data-mode="trials" aria-checked="false">ACE TRIALS</button></div>
   <div id="diffRow" role="radiogroup" aria-label="Difficulty"><button type="button" role="radio" data-diff="easy" aria-checked="false">EASY</button><button type="button" role="radio" data-diff="normal" aria-checked="true">NORMAL</button><button type="button" role="radio" data-diff="hard" aria-checked="false">HARD</button></div>
   <button id="start">LOADING...</button>
+  <div id="modeDesc"></div>
   <div id="best" hidden></div>
   </div>
   <div id="menuRow"><button type="button" id="homeBtn" class="ghost" hidden>MAIN MENU</button><button type="button" class="ghost" data-modal="controlsModal">CONTROLS</button><button type="button" class="ghost" data-modal="mixerModal">VOLUME MIXER</button></div>
@@ -2442,26 +2449,85 @@ function padClear(){ Object.assign(pad,{x:0,y:0,rx:0,ry:0,fire:false,boost:false
 function padList(){ try{ return [...(navigator.getGamepads?navigator.getGamepads():[])].filter(g=>g&&g.connected); }catch(e){ return []; } }
 function padStatus(text){ document.getElementById('padStatus').textContent=text; }
 function padConnected(gp){ pad.on=true; pad.index=gp.index; pad.prev=gp.buttons.map(b=>b.pressed);
-  const name=/dualsense|054c/i.test(gp.id)?'DualSense':'Controller'; padStatus(name+' connected'); toast=2.5; toastText=name.toUpperCase()+' CONNECTED'; }
+  const name=/dualsense|054c/i.test(gp.id)?'DualSense':'Controller'; padStatus(name+' connected'); toast=2.5; toastText=name.toUpperCase()+' CONNECTED'; nav.on=true; }
 addEventListener('gamepadconnected',ev=>{ if(!pad.on) padConnected(ev.gamepad); });
 addEventListener('gamepaddisconnected',ev=>{ if(ev.gamepad.index!==pad.index) return; pad.on=false; padClear(); padStatus('Controller disconnected'); if(state==='play'||state==='intro'||state==='cine') pause(); });
 function rumble(strong,weak,ms){ if(!pad.on) return; const gp=padList().find(g=>g.index===pad.index); try{ gp&&gp.vibrationActuator&&gp.vibrationActuator.playEffect('dual-rumble',{duration:ms,strongMagnitude:strong,weakMagnitude:weak}).catch(()=>{}); }catch(e){} }
+// one highlight for controller and arrow keys: mode, difficulty, start, then the bottom buttons
+const nav={on:false,row:'start',col:0,screen:'',el:null,dir:'',next:0};
+const menuUp=()=>document.getElementById('overlay').style.display!=='none'&&state!=='play'&&state!=='intro'&&state!=='cine';
+function navRows(){
+  const shown=e=>e.getClientRects().length>0;
+  if(openedModal) return [...openedModal.querySelectorAll('label,#muteBtn,.close')].filter(shown).sort((a,b)=>a.classList.contains('close')-b.classList.contains('close')).map(e=>({id:e.tagName==='LABEL'?e.querySelector('input').id:e.id||'close',els:[e]}));
+  const rows=[];
+  for(const [id,sel] of [['mode','#modeRow button'],['diff','#diffRow button'],['start','#start'],['menu','#menuRow button']]){
+    const els=[...document.querySelectorAll(sel)].filter(shown); if(els.length) rows.push({id,els});
+  }
+  return rows;
+}
+function navRow(rows){ return rows.find(r=>r.id===nav.row)||rows.find(r=>r.id==='start')||rows[0]; }
+function navSync(){
+  const screen=openedModal?openedModal.id:menuUp()?state:'';
+  if(screen!==nav.screen){ const back=nav.screen.endsWith('Modal')&&!openedModal&&modalFrom;
+    nav.screen=screen; nav.col=0; nav.row=openedModal?'musicVol':state==='menu'?'mode':'start';
+    if(back&&screen){ const b=navRows().find(r=>r.id==='menu'); if(b){ nav.row='menu'; nav.col=Math.max(0,b.els.indexOf(modalFrom)); } } }
+  let el=null;
+  if(screen&&nav.on){ const r=navRow(navRows()); if(r){ nav.row=r.id; el=r.id==='mode'||r.id==='diff'?r.els.find(e=>e.getAttribute('aria-checked')==='true'):r.els[Math.min(nav.col,r.els.length-1)]; } }
+  if(el&&document.activeElement&&document.activeElement!==document.body) document.activeElement.blur(); // only one highlight at a time
+  if(el!==nav.el){ nav.el&&nav.el.classList.remove('nav'); el&&el.classList.add('nav'); nav.el=el; if(el&&openedModal) el.scrollIntoView({block:'nearest'}); }
+}
+function navMove(dir){
+  navSync(); nav.on=true;
+  const rows=navRows(), r=navRow(rows); if(!r) return;
+  const step=dir==='left'||dir==='up'?-1:1;
+  if(dir==='up'||dir==='down'){
+    if(openedModal&&openedModal.id==='controlsModal') openedModal.scrollTop+=step*90;
+    else { nav.row=rows[clamp(rows.indexOf(r)+step,0,rows.length-1)].id; nav.col=0; }
+  }else if(r.id==='mode') setMode(cycle(MODE_ORDER,mode,step));
+  else if(r.id==='diff') setDifficulty(cycle(DIFF_ORDER,difficulty,step));
+  else if(r.id==='musicVol'||r.id==='fxVol'){ const i=r.els[0].querySelector('input'); i.value=+i.value+step*10; i.dispatchEvent(new Event('input',{bubbles:true})); }
+  else nav.col=clamp(nav.col+step,0,r.els.length-1);
+  navSync();
+}
+function navSelect(){
+  nav.on=true; navSync();
+  const rows=navRows(), r=navRow(rows); if(!r) return;
+  if(r.id==='mode'||r.id==='diff') navMove('down');
+  else if(r.id==='start') startBtn.click();
+  else if(r.id!=='musicVol'&&r.id!=='fxVol') nav.el.click();
+  navSync();
+}
+// d-pad or left stick, repeating while held
+function navPad(gp,down){
+  const [x,y]=[gp.axes[0]||0,gp.axes[1]||0];
+  const dir=down[12]||(y<-0.55&&-y>=Math.abs(x))?'up':down[13]||(y>0.55&&y>=Math.abs(x))?'down':down[14]||x<-0.55?'left':down[15]||x>0.55?'right':'';
+  const now=performance.now();
+  if(nav.dir==='held'){ if(!dir) nav.dir=''; return; }
+  if(dir!==nav.dir){ nav.dir=dir; nav.next=now+380; if(dir&&menuUp()) navMove(dir); }
+  else if(dir&&now>=nav.next&&menuUp()){ nav.next=now+170; navMove(dir); }
+}
+addEventListener('pointerdown',()=>{ nav.on=false; navSync(); });
 function pollPad(){
+  navSync();
   const list=padList(), gp=list.find(g=>g.index===pad.index)||list.find(g=>g.mapping==='standard')||list[0];
   if(!gp){ if(pad.on){ pad.on=false; padClear(); } return; }
   if(!pad.on||gp.index!==pad.index) padConnected(gp);
   const down=gp.buttons.map(b=>b.pressed||b.value>0.35), hit=(...i)=>i.some(n=>down[n]&&!pad.prev[n]), held=(...i)=>i.some(n=>down[n]);
-  if(openedModal){ if(hit(0,1,9)) closeModal(); pad.prev=down; return; }
+  if(down.some((d,i)=>d&&!pad.prev[i])) nav.on=true;
+  if(openedModal){ if(hit(1,9)) closeModal(); else if(hit(0)) navSelect(); else navPad(gp,down); pad.prev=down; return; }
   [pad.x,pad.y]=padStick(gp.axes[0],gp.axes[1]); [pad.rx,pad.ry]=padStick(gp.axes[2],gp.axes[3]);
   pad.fire=held(0,7); pad.boost=held(1,4); pad.brake=held(13); pad.roll=(held(14)?1:0)-(held(15)?1:0);
   if(state==='play'){ if(hit(3,5)) cycleTarget(); if(hit(2,6)) fireRail(); if(hit(8,12)) cockpit=!cockpit; if(hit(9)) pause(); }
   else if(state==='intro'){ if(hit(9,0)&&introT>0.4) finishIntro(); }
   else if(state==='cine'){ if(hit(9)) advanceCine(); }
-  else if(state==='paused'){ if(hit(9,0)) resume(); }
-  else if(hit(9,0)&&window.__booted) startBtn.click();
-  else if(hit(14)) setDifficulty(cycle(DIFF_ORDER,difficulty,-1)); else if(hit(15)) setDifficulty(cycle(DIFF_ORDER,difficulty,1));
-  else if(state==='menu'&&hit(12)) setMode(cycle(MODE_ORDER,mode,-1)); else if(state==='menu'&&hit(13)) setMode(cycle(MODE_ORDER,mode,1));
-  else if(state==='over'&&hit(1)) goHome();
+  else {
+    if(hit(9)&&window.__booted) startBtn.click();
+    else if(hit(0)&&window.__booted) navSelect();
+    else if(state==='over'&&hit(1)) goHome();
+    else if(state==='paused'&&hit(1)) resume();
+    navPad(gp,down);
+  }
+  if(!menuUp()) nav.dir='held'; // a stick still pushed when a menu opens does nothing until released
   pad.prev=down;
 }
 for(const t of ['pointerdown','keydown']) addEventListener(t,()=>{ if(actx&&actx.state==='suspended'&&state!=='paused') actx.resume(); });
@@ -2570,6 +2636,11 @@ const mouse={x:0,y:0};
 const overlay=document.getElementById('overlay'), startBtn=document.getElementById('start'),
       titleEl=document.getElementById('title'), subEl=document.getElementById('sub');
 addEventListener('keydown',ev=>{
+  const arrow={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}[ev.code];
+  if(openedModal||menuUp()){
+    if(arrow){ ev.preventDefault(); navMove(arrow); return; }
+    if((ev.code==='Enter'||ev.code==='Space')&&nav.on){ ev.preventDefault(); if(!ev.repeat&&window.__booted) navSelect(); return; }
+  }
   if(openedModal){ if(ev.code==='Escape') closeModal(); return; }
   if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(ev.code)) ev.preventDefault();
   keys[ev.code]=true;
@@ -2585,8 +2656,6 @@ addEventListener('keydown',ev=>{
   if(ev.code==='KeyR'&&state!=='menu'){ mode=mission.mode; restart(); }
   if((ev.code==='Escape'||ev.code==='KeyP')){ if(state==='play'||state==='intro'||state==='cine') pause(); else if(state==='paused') resume(); }
   if(ev.code==='Enter'&&state!=='play'&&state!=='intro'&&state!=='cine'&&ev.target.tagName!=='BUTTON') startBtn.click();
-  if((ev.code==='ArrowLeft'||ev.code==='ArrowRight')&&(state==='menu'||state==='over')) setDifficulty(cycle(DIFF_ORDER,difficulty,ev.code==='ArrowLeft'?-1:1));
-  if((ev.code==='ArrowUp'||ev.code==='ArrowDown')&&state==='menu') setMode(cycle(MODE_ORDER,mode,ev.code==='ArrowUp'?-1:1));
 });
 addEventListener('keyup',ev=>keys[ev.code]=false);
 addEventListener('blur',()=>{for(const k in keys)keys[k]=false; mouseDown=false; if(state==='play'||state==='intro'||state==='cine') pause();});
@@ -2613,10 +2682,15 @@ function menuInfo(){ // subtitle and personal bests for whatever is selected
   const chapter=document.getElementById('chapter'); chapter.firstElementChild.textContent=MODE_NAME[mode]; chapter.classList.toggle('long',mode!=='story');
   let text='';
   if(mode==='endless'){ const b=load(endlessKey(difficulty)); text=b.wave?`BEST WAVE ${b.wave}  ·  HIGH SCORE ${b.score}`:'NO RUNS YET ON '+DIFFS[difficulty].label; }
-  if(mode==='trials'){ const b=load('orion.trials'); text=b.time?`BEST TIME ${clock(b.time)}  ·  ${b.medal}`:'12 RINGS  ·  15 DRONES'; }
+  if(mode==='trials'){ const b=load('orion.trials'); text=b.time?`BEST TIME ${clock(b.time)}  ·  ${b.medal}`:''; }
   bestEl.textContent=text; bestEl.hidden=!text||state==='paused'||state==='over';
+  const desc=document.getElementById('modeDesc'), medal=MEDALS[difficulty];
+  desc.textContent=mode==='story'?'Three waves. Protect the carrier, then take down the enemy flagship.'
+    :mode==='endless'?'Waves never stop and keep getting tougher, with a flagship every 4th wave. Survive as long as you can for a high score.'
+    :`Test your flying and aim. Race through 12 rings against the clock and shoot drones along the way.\nGOLD: under ${clock(medal.gold)} with 13+ drones  ·  SILVER: under ${clock(medal.silver)} with 10+`;
+  desc.hidden=state==='paused'||state==='over';
 }
-function showMenuRows(where){ modeRow.hidden=where!=='menu'; diffRow.hidden=where==='paused'; homeBtn.hidden=where==='menu'; menuInfo(); if(where!=='menu') bestEl.hidden=true; }
+function showMenuRows(where){ modeRow.hidden=where!=='menu'; diffRow.hidden=where==='paused'; homeBtn.hidden=where==='menu'; menuInfo(); if(where!=='menu') bestEl.hidden=document.getElementById('modeDesc').hidden=true; }
 function check(row,key,value){ for(const b of row.children) b.setAttribute('aria-checked',String(b.dataset[key]===value)); }
 function setDifficulty(d){ difficulty=d; check(diffRow,'diff',d); if(state==='menu') menuInfo(); }
 function setMode(m){ mode=m; check(modeRow,'mode',m); if(state==='menu'&&window.__booted) startBtn.textContent=START_LABEL[m]; menuInfo(); }
